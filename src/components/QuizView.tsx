@@ -108,10 +108,11 @@ export function QuizView({
     });
   };
 
-  const handleAllocChange = (bucketIdx: BucketIndex, nextRaw: number) => {
+  const handleAllocChange = (bucketIdx: BucketIndex, nextRaw: number, playSound = false) => {
     const result = updateAllocationBudget(allocVals, bucketIdx, nextRaw, allocTouchOrder, 100);
     setAllocVals(result.values);
     setAllocTouchOrder(result.touchOrder);
+    if (playSound) soundEngine.playTick();
   };
 
   const handleFillRemaining = (bucketIdx: BucketIndex) => {
@@ -480,7 +481,7 @@ export function QuizView({
                     <button
                       type="button"
                       className="step-btn"
-                      onClick={() => handleAllocChange(i, val - 5)}
+                      onClick={() => handleAllocChange(i, val - 5, true)}
                       aria-label={`减少 ${bucket.label}`}
                     >
                       -
@@ -499,7 +500,7 @@ export function QuizView({
                     <button
                       type="button"
                       className="step-btn"
-                      onClick={() => handleAllocChange(i, val + 5)}
+                      onClick={() => handleAllocChange(i, val + 5, true)}
                       aria-label={`增加 ${bucket.label}`}
                     >
                       +

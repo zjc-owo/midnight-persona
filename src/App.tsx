@@ -102,7 +102,12 @@ export function App() {
     const next = !soundOn;
     setSoundOn(next);
     soundEngine.setEnabled(next);
-    if (next) soundEngine.playTap();
+    if (next) {
+      soundEngine.playPulse();
+      triggerToast("已开启午夜风铃音效");
+    } else {
+      triggerToast("已切换为静音模式");
+    }
   };
 
   const handleNicknameChange = (val: string) => {
