@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, Clock, Sparkles, Volume2, VolumeX } from "lucide-react";
+import { ArrowLeft, Check, Clock, RotateCcw, Sparkles, Volume2, VolumeX } from "lucide-react";
+import {
+  INITIAL_ALLOCATION,
+  allocationRemaining,
+  fillRemainingIntoBucket,
+  updateAllocationBudget,
+  type BucketIndex,
+  type Triple,
+} from "../engine/allocation";
 import { soundEngine } from "../engine/sound";
 import type { AnswerPayload, Question } from "../engine/types";
 
@@ -29,8 +37,9 @@ export function QuizView({
   const startTimeRef = useRef<number>(Date.now());
   const [spectrumVal, setSpectrumVal] = useState<number>(50);
   const [pickedBubbles, setPickedBubbles] = useState<string[]>([]);
-  const [allocVals, setAllocVals] = useState<[number, number, number]>([34, 33, 33]);
-  const [flashRemainingMs, setFlashRemainingMs] = useState<number>(5000);
+  const [allocVals, setAllocVals] = useState<Triple>(INITIAL_ALLOCATION);
+  const [allocTouchOrder, setAllocTouchOrder] = useState<BucketIndex[]>([]);
+  const [flashRemainingMs, setFlashRemainingMs] = useState<number>(15000);
   const [flashTimedOut, setFlashTimedOut] = useState<boolean>(false);
   const [selectedOptId, setSelectedOptId] = useState<string | null>(null);
 
@@ -43,7 +52,10 @@ export function QuizView({
     } else if (question.type === "multi_pick") {
       setPickedBubbles(existingPayload?.kind === "multi_pick" ? existingPayload.bubbleIds : []);
     } else if (question.type === "allocation") {
-      setAllocVals(existingPayload?.kind === "allocation" ? existingPayload.values : [34, 33, 33]);
+      setAllocVals(
+        existingPayload?.kind === "allocation" ? existingPayload.values : INITIAL_ALLOCATION,
+      );
+      setAllocTouchOrder([]);
     } else if (question.type === "story_choice") {
       setSelectedOptId(existingPayload?.kind === "story_choice" ? existingPayload.optionId : null);
     } else if (question.type === "flash_instinct") {
@@ -96,28 +108,20 @@ export function QuizView({
     });
   };
 
-  const updateAlloc = (bucketIdx: 0 | 1 | 2, nextRaw: number) => {
-    const clamped = Math.max(0, Math.min(100, Math.round(nextRaw)));
-    setAllocVals((prev) => {
-      const others = ([0, 1, 2] as const).filter((i) => i !== bucketIdx);
-      const remain = 100 - clamped;
-      const otherSum = prev[others[0]] + prev[others[1]];
-      let o0: number;
-      let o1: number;
-      if (otherSum === 0) {
-        o0 = Math.floor(remain / 2);
-        o1 = remain - o0;
-      } else {
-        o0 = Math.round((prev[others[0]] / otherSum) * remain);
-        o1 = remain - o0;
-      }
-      const next: [number, number, number] = [0, 0, 0];
-      next[bucketIdx] = clamped;
-      next[others[0]] = o0;
-      next[others[1]] = o1;
-      return next;
-    });
+  const handleAllocChange = (bucketIdx: BucketIndex, nextRaw: number) => {
+    const result = updateAllocationBudget(allocVals, bucketIdx, nextRaw, allocTouchOrder, 100);
+    setAllocVals(result.values);
+    setAllocTouchOrder(result.touchOrder);
   };
+
+  const handleFillRemaining = (bucketIdx: BucketIndex) => {
+    soundEngine.playTap();
+    const result = fillRemainingIntoBucket(allocVals, bucketIdx, allocTouchOrder, 100);
+    setAllocVals(result.values);
+    setAllocTouchOrder(result.touchOrder);
+  };
+
+  const allocRemaining = allocationRemaining(allocVals, 100);
 
   return (
     <div key={question.id} className="animate-in">
@@ -197,8 +201,8 @@ export function QuizView({
             <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
               <Clock size={14} />
               {flashTimedOut
-                ? "超过 5 秒 · 已记下这份微妙犹豫，请凭真实直觉选择"
-                : "直觉闪选倒计时 · 别美化第一反应"}
+                ? `超过 ${question.seconds} 秒 · 已温柔记下这份斟酌，请凭真实直觉选择`
+                : `直觉闪选倒计时（${question.seconds} 秒）· 读完凭第一反应出手`}
             </span>
             <span className="mono">
               {flashTimedOut ? "0.0s" : `${(flashRemainingMs / 1000).toFixed(1)}s`}
@@ -281,7 +285,10 @@ export function QuizView({
             }}
           >
             <span className="mono">← {100 - spectrumVal}%</span>
-            <span className="pill" style={{ color: "var(--brass)", borderColor: "rgba(229,193,133,0.3)" }}>
+            <span
+              className="pill"
+              style={{ color: "var(--brass)", borderColor: "rgba(229,193,133,0.3)" }}
+            >
               {spectrumVal <= 30
                 ? question.leftLabel
                 : spectrumVal >= 70
@@ -348,9 +355,70 @@ export function QuizView({
         </div>
       )}
 
-      {/* 100-Point Allocation */}
+      {/* 100-Point Budget Allocation (Explicit Pool + LRU Smart Borrow) */}
       {question.type === "allocation" && (
         <div>
+          {/* Budget status + quick actions */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+              marginBottom: 8,
+            }}
+          >
+            <span
+              className="pill mono"
+              style={
+                allocRemaining === 0
+                  ? {
+                      color: "#6ee7b7",
+                      borderColor: "rgba(52, 211, 153, 0.45)",
+                      background: "rgba(52, 211, 153, 0.12)",
+                    }
+                  : {
+                      color: "#f5e6c8",
+                      borderColor: "rgba(229, 193, 133, 0.45)",
+                      background: "rgba(229, 193, 133, 0.12)",
+                    }
+              }
+            >
+              {allocRemaining === 0
+                ? "✓ 100 点已分配完毕"
+                : `待分配电量：${allocRemaining}%`}
+            </span>
+
+            <div style={{ display: "inline-flex", gap: 6 }}>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ fontSize: 11.5, padding: "4px 9px" }}
+                onClick={() => {
+                  soundEngine.playTap();
+                  setAllocVals([34, 33, 33]);
+                  setAllocTouchOrder([]);
+                }}
+              >
+                均分
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ fontSize: 11.5, padding: "4px 9px" }}
+                onClick={() => {
+                  soundEngine.playTap();
+                  setAllocVals([0, 0, 0]);
+                  setAllocTouchOrder([]);
+                }}
+              >
+                <RotateCcw size={12} />
+                <span>清零</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Stacked visual budget bar (colored buckets + dashed remaining pool) */}
           <div className="alloc-bar">
             {question.buckets.map((bucket, idx) => (
               <div
@@ -358,14 +426,25 @@ export function QuizView({
                 style={{
                   width: `${allocVals[idx]}%`,
                   background: bucket.accent,
-                  transition: "width 0.16s ease",
+                  transition: "width 0.14s ease",
                 }}
               />
             ))}
+            {allocRemaining > 0 && (
+              <div
+                style={{
+                  width: `${allocRemaining}%`,
+                  background:
+                    "repeating-linear-gradient(45deg, rgba(245,239,230,0.12) 0 4px, rgba(245,239,230,0.03) 4px 8px)",
+                  transition: "width 0.14s ease",
+                }}
+              />
+            )}
           </div>
 
           {question.buckets.map((bucket, idx) => {
-            const i = idx as 0 | 1 | 2;
+            const i = idx as BucketIndex;
+            const val = allocVals[i];
             return (
               <div key={bucket.id} className="alloc-row">
                 <div className="alloc-head">
@@ -381,25 +460,46 @@ export function QuizView({
                     />
                     <span style={{ fontSize: 14, fontWeight: 700 }}>{bucket.label}</span>
                   </div>
-                  <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                  <div style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                    {allocRemaining > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        style={{
+                          padding: "3px 8px",
+                          fontSize: 11,
+                          borderRadius: 8,
+                          color: bucket.accent,
+                          borderColor: `${bucket.accent}55`,
+                        }}
+                        onClick={() => handleFillRemaining(i)}
+                      >
+                        +{allocRemaining}% 填满
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="step-btn"
-                      onClick={() => updateAlloc(i, allocVals[i] - 5)}
+                      onClick={() => handleAllocChange(i, val - 5)}
                       aria-label={`减少 ${bucket.label}`}
                     >
                       -
                     </button>
                     <span
                       className="mono"
-                      style={{ minWidth: 38, textAlign: "center", fontWeight: 700, color: bucket.accent }}
+                      style={{
+                        minWidth: 38,
+                        textAlign: "center",
+                        fontWeight: 700,
+                        color: bucket.accent,
+                      }}
                     >
-                      {allocVals[i]}%
+                      {val}%
                     </span>
                     <button
                       type="button"
                       className="step-btn"
-                      onClick={() => updateAlloc(i, allocVals[i] + 5)}
+                      onClick={() => handleAllocChange(i, val + 5)}
                       aria-label={`增加 ${bucket.label}`}
                     >
                       +
@@ -414,19 +514,32 @@ export function QuizView({
                   min={0}
                   max={100}
                   step={1}
-                  value={allocVals[i]}
+                  value={val}
                   className="brass-range"
                   aria-label={bucket.label}
-                  onChange={(e) => updateAlloc(i, Number(e.target.value))}
+                  style={{
+                    background: `linear-gradient(90deg, ${bucket.accent} 0%, ${bucket.accent} ${val}%, rgba(245, 239, 230, 0.11) ${val}%, rgba(245, 239, 230, 0.11) 100%)`,
+                  }}
+                  onChange={(e) => handleAllocChange(i, Number(e.target.value))}
                 />
               </div>
             );
           })}
 
+          <div
+            style={{
+              fontSize: 11.5,
+              color: "var(--ivory-muted)",
+              margin: "2px 2px 12px",
+            }}
+          >
+            提示：调低会释放到顶部「待分配电量」，绝不乱改另两项；满 100% 时继续上拉会优先从最久未调的那一项借调。
+          </div>
+
           <button
             type="button"
             className="btn btn-ivory"
-            style={{ marginTop: 8 }}
+            disabled={allocRemaining > 0}
             onClick={() => {
               soundEngine.playTap();
               onSubmit(
@@ -436,7 +549,11 @@ export function QuizView({
             }}
           >
             <Check size={16} />
-            <span>锁定 100 点能量分配</span>
+            <span>
+              {allocRemaining === 0
+                ? "锁定 100 点能量分配"
+                : `还有 ${allocRemaining}% 未分配，请拖满或点「填满」`}
+            </span>
           </button>
         </div>
       )}

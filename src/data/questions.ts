@@ -116,9 +116,9 @@ export const CORE_QUESTIONS: Question[] = [
     actTitle: "第一幕 · 城市熄灯前",
     timeStamp: "23:05",
     scene: "电梯门正缓缓合上，迎面走来一个平时只是点头之交的熟人，眼神刚好和你撞上。",
-    prompt: "5 秒直觉闪选！来不及思考，你的手和脸先做了什么？",
-    subprompt: "倒计时只记录你的犹豫信号，超时也能继续作答",
-    seconds: 5,
+    prompt: "15 秒直觉闪选！读完别美化答案，你的手和脸先做了什么？",
+    subprompt: "倒计时只记录你的犹豫信号，超时也能继续从容作答",
+    seconds: 15,
     contextTag: "public",
     options: [
       {
@@ -434,9 +434,9 @@ export const CORE_QUESTIONS: Question[] = [
     actTitle: "第三幕 · 凌晨两点的消息",
     timeStamp: "01:33",
     scene: "好朋友深夜语音哭着吐槽一个反复伤害 TA 的渣前任，这已经是本月第三次一模一样的剧情。",
-    prompt: "5 秒直觉闪选！你内心最真实的冲动是？",
+    prompt: "15 秒直觉闪选！读完凭第一反应出手，你内心最真实的冲动是？",
     subprompt: "别选“政治正确”，选你大脑真正先跳出来的那句",
-    seconds: 5,
+    seconds: 15,
     contextTag: "private",
     options: [
       {
